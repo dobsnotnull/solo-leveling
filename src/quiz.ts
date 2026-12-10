@@ -35,7 +35,7 @@ export function describe(i: Item): string {
     case "word": return i.kana === i.jp
       ? `<b>${i.jp}</b> (${i.romaji}) = <b>${esc(i.answer)}</b>`
       : `<b>${i.jp}</b> → ${i.kana} (${i.romaji}) = <b>${esc(i.answer)}</b>`;
-    case "sentence": return `<b>${i.jp}</b>\n${esc(romaji(i.jp))}\n= <b>${esc(i.answer)}</b>`;
+    case "sentence": return `<b>${i.jp}</b>\n${/\p{Script=Han}/u.test(i.jp) ? `${esc(i.kana!)}\n` : ""}<i>${esc(i.romaji!)}</i>\n= <b>${esc(i.answer)}</b>`;
   }
 }
 

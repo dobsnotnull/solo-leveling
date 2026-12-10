@@ -80,23 +80,38 @@ const ROMAJI = new Map<string, string>();
 for (const [k, r] of [...BASIC, ...DAKUTEN, ...YOON]) ROMAJI.set(k, r.replace(/ \(.*\)$/, ""));
 ROMAJI.set("ぁ", "a").set("ぃ", "i").set("ぅ", "u").set("ぇ", "e").set("ぉ", "o");
 
-/** Hepburn-ish romaji for hiragana/katakana text. Kanji pass through. */
+/** Hepburn-ish romaji for kana text. Spaces split words; a lone は/を/へ is read as a particle (wa/o/e). */
 export function romaji(text: string): string {
-  const s = toHiragana(text);
+  return text.trim().split(/\s+/).map(romajiWord).join(" ");
+}
+
+const PARTICLES: Record<string, string> = { "は": "wa", "を": "o", "へ": "e" };
+const VOWEL_Y = /^[aeiouy]/;
+
+function romajiWord(word: string): string {
+  if (PARTICLES[word]) return PARTICLES[word];
+  // Greetings that end in the particle は: こんにちは, こんばんは.
+  let s = toHiragana(word);
+  let tail = "";
+  if (/(にち|ばん)は$/.test(s)) { s = s.slice(0, -1); tail = "wa"; }
   let out = "";
   let double = false;
   for (let i = 0; i < s.length; i++) {
+    const afterN = s[i - 1] === "ん";
     const two = s.slice(i, i + 2);
     let r = ROMAJI.get(two);
     if (r) i++;
     else r = ROMAJI.get(s[i]!);
     if (s[i] === "っ") { double = true; continue; }
     if (s[i] === "ー") { out += out.at(-1) ?? ""; continue; }
+    if (s[i] === "。") { out += "."; continue; }
+    if (s[i] === "、") { out += ","; continue; }
     if (r === undefined) r = s[i]!;
     if (double) { out += r.startsWith("ch") ? "t" : r[0]; double = false; }
+    if (afterN && VOWEL_Y.test(r)) out += "'";
     out += r;
   }
-  return out;
+  return out + tail;
 }
 
 const IGNORE = new Set([..."ゃゅょャュョっッぁぃぅぇぉァィゥェォーー。、？！?! 　"]);
@@ -120,7 +135,8 @@ function kanaItems(kind: "hiragana" | "katakana"): Item[] {
 
 type KanjiRow = [string, string, string, string];
 type WordRow = [string, string, string];
-type SentenceRow = [string, string];
+/** [sentence, reading in kana with spaces between words, meaning]. The old two-column form still loads. */
+type SentenceRow = [string, string, string?];
 
 const load = <T>(dir: string, file: string): T[] => parse(readFileSync(join(dir, file), "utf8")) as T[];
 const split = (s: string) => (s ?? "").split(/\s+/).filter(Boolean);
@@ -140,9 +156,10 @@ export function loadContent(dir = join(process.cwd(), "content")): Content {
   const words: Item[] = load<WordRow>(dir, "words.yaml").map(([jp, kana, meaning]) => ({
     id: `w:${jp}`, kind: "word", jp, kana, romaji: romaji(kana), answer: String(meaning), needs: needsOf(jp),
   }));
-  const sentences: Item[] = load<SentenceRow>(dir, "sentences.yaml").map(([jp, meaning]) => ({
-    id: `s:${jp}`, kind: "sentence", jp, answer: String(meaning), needs: needsOf(jp),
-  }));
+  const sentences: Item[] = load<SentenceRow>(dir, "sentences.yaml").map(([jp, a, b]) => {
+    const [kana, meaning] = b === undefined ? [jp, a] : [a, b];
+    return { id: `s:${jp}`, kind: "sentence", jp, kana, romaji: romaji(kana), answer: String(meaning), needs: needsOf(jp) };
+  });
   const items = [...kanaItems("hiragana"), ...kanaItems("katakana"), ...kanji, ...words, ...sentences];
   const byId = new Map(items.map((i) => [i.id, i]));
   if (byId.size !== items.length) throw new Error("duplicate item in content/");
