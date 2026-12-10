@@ -1,0 +1,17 @@
+# systemd user service. Install:
+#   cp deploy/solo-leveling.service ~/.config/systemd/user/
+#   systemctl --user daemon-reload && systemctl --user enable --now solo-leveling
+[Unit]
+Description=Solo Leveling: Japanese System (Telegram bot)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+WorkingDirectory=%h/solo-leveling
+ExecStart=/usr/bin/env node dist/index.js
+Restart=always
+RestartSec=10
+Environment=NODE_ENV=production
+
+[Install]
+WantedBy=default.target
