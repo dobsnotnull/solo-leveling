@@ -1,4 +1,4 @@
-// The game: what you've learned, what's due, XP, levels, the Daily Quest, and its penalty.
+// The game: what you've learned, what's due, XP, the Daily Quest, and its penalty.
 import type { Config } from "./config.js";
 import type { Content, Item, Skill } from "./content.js";
 import { isCharacter } from "./content.js";
@@ -9,40 +9,14 @@ import { addDays, dayOf } from "./time.js";
 export const INTERVALS_MS = [10 * 60e3, 1, 3, 7, 14, 30, 90].map((d, i) => (i === 0 ? d : d * 86_400_000));
 export const MASTERED_BOX = 5;
 
-export const RANKS: [number, string, string][] = [
-  [1, "E", "E-Rank Hunter"],
-  [8, "D", "D-Rank Hunter"],
-  [16, "C", "C-Rank Hunter"],
-  [26, "B", "B-Rank Hunter"],
-  [38, "A", "A-Rank Hunter"],
-  [52, "S", "S-Rank Hunter"],
-  [70, "National", "National Level Hunter"],
-];
-
-/** XP needed to go from level L to L+1. */
-export const stepXp = (level: number) => 100 + 25 * (level - 1);
-
-export function levelOf(xp: number): { level: number; into: number; need: number } {
-  let level = 1;
-  let left = Math.max(0, xp);
-  while (left >= stepXp(level)) { left -= stepXp(level); level++; }
-  return { level, into: left, need: stepXp(level) };
-}
-
-export function rankOf(level: number) {
-  let r = RANKS[0]!;
-  for (const x of RANKS) if (level >= x[0]) r = x;
-  return { letter: r[1], title: r[2] };
-}
-
 export interface Day {
   day: string; learn: number; read: number; read_ok: number; write: number; write_ok: number;
-  photo: number; done: number; judged: number;
+  done: number; judged: number;
 }
 
 export interface Card { item: Item; skill: Skill; box: number; due_at: number }
 
-export interface XpEvent { amount: number; levelUp?: number; rankUp?: string; levelDown?: number }
+export interface XpEvent { amount: number }
 
 export class System {
   constructor(
@@ -67,15 +41,7 @@ export class System {
     const real = amount < 0 ? -Math.min(before, -amount) : amount;
     if (real === 0 && amount !== 0) return { amount: 0 };
     this.db.prepare("INSERT INTO xp_log (at, day, amount, reason) VALUES (?, ?, ?, ?)").run(this.now(), day, real, reason);
-    const a = levelOf(before).level;
-    const b = levelOf(before + real).level;
-    const ev: XpEvent = { amount: real };
-    if (b > a) {
-      ev.levelUp = b;
-      const ra = rankOf(a).letter, rb = rankOf(b).letter;
-      if (ra !== rb) ev.rankUp = rankOf(b).title;
-    } else if (b < a) ev.levelDown = b;
-    return ev;
+    return { amount: real };
   }
 
   // ---- Days and the Daily Quest -------------------------------------------
@@ -86,7 +52,7 @@ export class System {
     return this.db.prepare("SELECT * FROM days WHERE day = ?").get(day) as Day;
   }
 
-  bump(field: "learn" | "read" | "read_ok" | "write" | "write_ok" | "photo", n = 1, day = this.today()) {
+  bump(field: "learn" | "read" | "read_ok" | "write" | "write_ok", n = 1, day = this.today()) {
     this.dayRow(day);
     this.db.prepare(`UPDATE days SET ${field} = ${field} + ? WHERE day = ?`).run(n, day);
   }
@@ -122,7 +88,7 @@ export class System {
     return best;
   }
 
-  /** Judge every finished day not judged yet. Failed days cost XP. */
+  /** Judge every finished day not judged yet. Failed days cost XP and are kept until you've seen them. */
   judge(): { day: string; failed: boolean; d: Day; xp?: XpEvent }[] {
     const today = this.today();
     const rows = this.db.prepare("SELECT * FROM days WHERE judged = 0 AND day < ? ORDER BY day").all(today) as Day[];
@@ -133,6 +99,10 @@ export class System {
       const xp = failed ? this.addXp(-this.cfg.xp.penalty, `penalty ${d.day}`, d.day) : undefined;
       this.db.prepare("UPDATE days SET judged = 1 WHERE day = ?").run(d.day);
       out.push({ day: d.day, failed, d, xp });
+      if (failed) {
+        const seen = JSON.parse(getMeta(this.db, "unseen_penalties") ?? "[]") as unknown[];
+        setMeta(this.db, "unseen_penalties", JSON.stringify([...seen, { day: d.day, d, xp: xp?.amount ?? 0 }]));
+      }
     }
     return out;
   }
@@ -222,11 +192,11 @@ export class System {
     return this.addXp(card.skill === "read" ? this.cfg.xp.read : this.cfg.xp.write, `${card.skill} ${card.item.jp}`, day);
   }
 
-  photo(): XpEvent | null {
-    const d = this.dayRow();
-    if (d.photo) return null;
-    this.bump("photo");
-    return this.addXp(this.cfg.xp.photo, "handwriting photo");
+  /** Penalties you haven't been told about yet; reading them clears the list. */
+  takePenalties(): { day: string; d: Day; xp: number }[] {
+    const list = JSON.parse(getMeta(this.db, "unseen_penalties") ?? "[]");
+    if (list.length) setMeta(this.db, "unseen_penalties", "[]");
+    return list;
   }
 
   // ---- Stats ----------------------------------------------------------------------

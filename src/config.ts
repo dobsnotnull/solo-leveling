@@ -3,19 +3,13 @@ import { join } from "node:path";
 import { parse } from "yaml";
 import { z } from "zod";
 
-const hhmm = z.string().regex(/^\d{1,2}:\d{2}$/);
-
 const Schema = z.object({
   day_ends_at: z.number().int().min(0).max(12),
   quest: z.object({ learn: z.number().int().min(0), read: z.number().int().min(0), write: z.number().int().min(0) }),
   session_size: z.number().int().min(3).max(50),
   xp: z.object({
-    learn: z.number(), read: z.number(), write: z.number(), photo: z.number(),
+    learn: z.number(), read: z.number(), write: z.number(),
     quest: z.number(), streak_bonus: z.number(), penalty: z.number(),
-  }),
-  reminders: z.object({
-    morning: hhmm, afternoon: hhmm, evening: hhmm, warning: hhmm,
-    weekly: z.string().regex(/^(Sun|Mon|Tue|Wed|Thu|Fri|Sat) \d{1,2}:\d{2}$/),
   }),
 });
 

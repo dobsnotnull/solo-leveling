@@ -1,6 +1,7 @@
 # The System — Japanese edition. Edit, then restart the bot.
 
 # Your day ends at this hour (24h). Study at 1 a.m. and it still counts for "yesterday".
+# The System never messages you first: it only answers. Penalties show up the next time you open it.
 day_ends_at: 4
 
 # Daily Quest. Finish all three before the day ends, or take the penalty.
@@ -16,15 +17,7 @@ xp:
   learn: 5          # each new item
   read: 2           # each correct reading answer
   write: 4          # each correct writing drill
-  photo: 15         # handwriting photo, once a day
   quest: 50         # Daily Quest complete
   streak_bonus: 5   # extra per streak day on completion (capped at 10 days)
   penalty: 30       # lost when the Daily Quest is failed
 
-# Wall-clock times (in TZ_NAME) for the System's messages.
-reminders:
-  morning: "08:00"     # Daily Quest appears
-  afternoon: "14:00"   # nudge if you haven't started
-  evening: "20:00"     # progress check
-  warning: "23:00"     # last warning if the quest is still open
-  weekly: "Sun 21:00"  # weekly report

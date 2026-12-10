@@ -3,7 +3,7 @@ import type { Env } from "./config.js";
 import { isCharacter, kindLabel, type Item, type Skill } from "./content.js";
 import { buildRead, buildWrite, describe, normalize, type Question } from "./quiz.js";
 import type { Strokes } from "./strokes.js";
-import { levelOf, rankOf, type Card, type System, type XpEvent } from "./system.js";
+import type { Card, System } from "./system.js";
 
 type Mode = Skill | "mix";
 
@@ -19,10 +19,6 @@ interface Session {
   xp: number;
 }
 
-const bar = (n: number, of: number, width = 10) => {
-  const f = of <= 0 ? width : Math.min(width, Math.round((n / of) * width));
-  return "█".repeat(f) + "░".repeat(width - f);
-};
 const tick = (n: number, of: number) => (n >= of ? "✅" : "▫️");
 
 export function createBot(env: Env, sys: System, strokes: Strokes) {
@@ -33,6 +29,15 @@ export function createBot(env: Env, sys: System, strokes: Strokes) {
 
   bot.use(async (ctx, next) => {
     if (ctx.from?.id !== owner) return;
+    // The System never messages first; missed-quest penalties are reported the next time you show up.
+    sys.judge();
+    for (const p of sys.takePenalties()) {
+      await send(
+        `☠️ <b>PENALTY</b>\n\nThe Daily Quest for ${p.day} was not completed ` +
+        `(learn ${p.d.learn}/${sys.cfg.quest.learn}, read ${p.d.read}/${sys.cfg.quest.read}, write ${p.d.write}/${sys.cfg.quest.write}).\n\n` +
+        `<b>${p.xp} XP</b>. Streak reset.`,
+      );
+    }
     await next();
   });
 
@@ -41,13 +46,8 @@ export function createBot(env: Env, sys: System, strokes: Strokes) {
 
   // ---- Rewards ---------------------------------------------------------------
 
-  async function announce(evs: (XpEvent | null | undefined)[]) {
-    for (const e of evs) {
-      if (!e) continue;
-      if (e.levelUp) await send(`⚔️ <b>LEVEL UP!</b>\n\nYou are now <b>Level ${e.levelUp}</b>.`);
-      if (e.rankUp) await send(`👑 <b>RANK UP</b>\n\nThe System recognises you as an <b>${e.rankUp}</b>.`);
-      if (e.levelDown) await send(`⬇️ You dropped to <b>Level ${e.levelDown}</b>.`);
-    }
+  /** After any progress: celebrate the Daily Quest if it just got cleared. */
+  async function announce() {
     const q = sys.checkQuest();
     if (q) {
       await send(
@@ -55,7 +55,6 @@ export function createBot(env: Env, sys: System, strokes: Strokes) {
         (q.streak > 1 ? ` (streak bonus included)\n🔥 Streak: <b>${q.streak} days</b>` : "") +
         `\n\nThe penalty has been lifted for today. Anything more is extra XP.`,
       );
-      await announce([{ ...q.xp, amount: 0 }]);
     }
   }
 
@@ -70,7 +69,6 @@ export function createBot(env: Env, sys: System, strokes: Strokes) {
       `${tick(d.learn, q.learn)} Learn new: ${Math.min(d.learn, q.learn)}/${q.learn}\n` +
       `${tick(d.read, q.read)} Read: ${Math.min(d.read, q.read)}/${q.read}\n` +
       `${tick(d.write, q.write)} Write: ${Math.min(d.write, q.write)}/${q.write}\n` +
-      (d.photo ? `✅ Handwriting photo (bonus)\n` : `▫️ Handwriting photo (bonus +${sys.cfg.xp.photo} XP)\n`) +
       `\n${due ? `🗂 ${due} card${due === 1 ? "" : "s"} due for review.` : "🗂 Nothing due: reviews will use extra practice."}\n` +
       (d.done
         ? `\n<b>Complete.</b> 🔥 Streak: ${sys.streak()}`
@@ -108,7 +106,7 @@ export function createBot(env: Env, sys: System, strokes: Strokes) {
       `+${xp} XP for ${items.length} new.\n\nLock them in now?`,
       new InlineKeyboard().text("⚡ Quiz me on these", "lq").row().text("📜 Quest", "go:quest"),
     );
-    await announce(evs);
+    await announce();
   }
 
   async function learn(force = false) {
@@ -186,7 +184,7 @@ export function createBot(env: Env, sys: System, strokes: Strokes) {
       // See it once more at the end of this session.
       if (!s.retried.has(card.item.id + card.skill)) { s.retried.add(card.item.id + card.skill); s.queue.push(card); }
     }
-    await announce([ev]);
+    await announce();
     return ev;
   }
 
@@ -277,7 +275,7 @@ export function createBot(env: Env, sys: System, strokes: Strokes) {
     await next();
   });
 
-  // ---- Typed answers and photos --------------------------------------------------------
+  // ---- Typed answers --------------------------------------------------------
 
   bot.on("message:text", async (ctx) => {
     const s = session;
@@ -305,21 +303,12 @@ export function createBot(env: Env, sys: System, strokes: Strokes) {
     await next();
   });
 
-  bot.on("message:photo", async (ctx) => {
-    const ev = sys.photo();
-    if (!ev) return void (await ctx.reply("📸 Nice. Today's photo bonus is already claimed. Keep writing."));
-    await ctx.reply(`📸 Handwriting logged. +${ev.amount} XP`);
-    await announce([ev]);
-  });
-
   bot.catch((err) => console.error("bot error:", err.error));
 
   // ---- Windows ------------------------------------------------------------------------
 
   function statusText() {
     const xp = sys.totalXp();
-    const lv = levelOf(xp);
-    const rank = rankOf(lv.level);
     const p = sys.progressByKind();
     const line = (k: keyof typeof kindLabel) => {
       const o = p[k] ?? { total: 0, learned: 0, mastered: 0 };
@@ -327,8 +316,7 @@ export function createBot(env: Env, sys: System, strokes: Strokes) {
     };
     return (
       `<b>━━━ STATUS ━━━</b>\n\n` +
-      `Name: <b>${env.PLAYER_NAME}</b>\nLevel: <b>${lv.level}</b>\nRank: <b>${rank.title}</b>\n` +
-      `XP: ${bar(lv.into, lv.need)} ${lv.into}/${lv.need}  (total ${xp})\n` +
+      `Name: <b>${env.PLAYER_NAME}</b>\nXP: <b>${xp}</b>\n` +
       `🔥 Streak: ${sys.streak()} · best ${sys.bestStreak()}\n\n` +
       `<pre>${(["hiragana", "katakana", "kanji", "word", "sentence"] as const).map(line).join("\n")}</pre>\n` +
       `<i>learned / total · ★ mastered (a month+ in memory)</i>`
@@ -347,7 +335,7 @@ export function createBot(env: Env, sys: System, strokes: Strokes) {
     return `<b>Hiragana</b>\n<pre>${grid(false)}</pre>\n<b>Katakana</b>\n<pre>${grid(true)}</pre>\n<i>・ = not learned yet</i>`;
   }
 
-  return { bot, send, questText, questKb, statusText, announce, isBusy: () => !!session };
+  return { bot, send };
 }
 
 const HELP = `<b>[ SYSTEM ] commands</b>
@@ -357,9 +345,8 @@ const HELP = `<b>[ SYSTEM ] commands</b>
 /read — reading drill
 /write — writing drill: write on paper, reveal, grade yourself
 /review — both, mixed
-/status — level, rank, streak, progress
+/status — XP, streak, progress
 /chart — kana chart of what you know
 /stop — end the current session
 
-📸 Send a photo of your handwriting once a day for bonus XP.
 ⌨️ In writing drills you can also type the answer with a Japanese keyboard.`;

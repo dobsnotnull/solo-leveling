@@ -1,17 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { levelOf, rankOf } from "../src/system.js";
 import { DAY, HOUR, makeSystem } from "./helpers.js";
-
-describe("levels", () => {
-  it("climbs", () => {
-    expect(levelOf(0).level).toBe(1);
-    expect(levelOf(99).level).toBe(1);
-    expect(levelOf(100).level).toBe(2);
-    expect(levelOf(225).level).toBe(3);
-    expect(rankOf(1).letter).toBe("E");
-    expect(rankOf(52).letter).toBe("S");
-  });
-});
 
 describe("learning", () => {
   it("teaches hiragana in order and unlocks words once their kana are known", () => {
@@ -89,6 +77,8 @@ describe("daily quest", () => {
     expect(sys.totalXp()).toBe(xpBefore - 30);
     expect(sys.streak()).toBe(0);
     expect(sys.judge()).toEqual([]);
+    expect(sys.takePenalties().map((p) => p.day)).toEqual([res[1]!.day]);
+    expect(sys.takePenalties()).toEqual([]);
   });
 
   it("counts 1 a.m. as the previous day", () => {
