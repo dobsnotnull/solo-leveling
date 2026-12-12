@@ -11,7 +11,7 @@ export const hostedUrl = () => process.env.WEBHOOK_URL || process.env.RENDER_EXT
 
 export interface HostedOptions {
   token: string;
-  allowedUpdates?: ('message' | 'callback_query')[];
+  allowedUpdates?: ('message' | 'callback_query' | 'my_chat_member' | 'chat_member' | 'chat_join_request')[];
   /** One update at a time, like long polling does. */
   sequential?: boolean;
   /** Tell recent chats just before the host stops the bot. Leave out to sleep silently. */
@@ -56,7 +56,8 @@ export async function startHosted(bot: Bot, o: HostedOptions) {
     if (seen.has(u.update_id)) return;
     seen.add(u.update_id);
     if (seen.size > 1000) seen.delete(seen.values().next().value!);
-    touch((u.message ?? u.callback_query?.message)?.chat.id);
+    const chat = (u.message ?? u.callback_query?.message)?.chat;
+    touch(chat?.type === 'private' ? chat.id : undefined);
     const run = () => bot.handleUpdate(u).catch((e) => console.error('[hosted] update failed:', e));
     if (o.sequential) last = last.then(run);
     else void run();
